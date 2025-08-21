@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Transcription & Semantic Analysis</title>
+<style>
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        margin: 0;
+        padding: 20px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        color: #333;
+    }
+    h1 {
+        text-align: center;
+        color: #fff;
+        margin-bottom: 30px;
+    }
+    h2 {
+        text-align: center;
+        color: #fff;
+    }
+    .upload-container {
+        text-align: center;
+        margin-bottom: 40px;
+    }
+    input[type="file"], input[type="text"] {
+        margin-bottom: 15px;
+        padding: 8px;
+        font-size: 1rem;
+    }
+    button {
+        padding: 10px 20px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 1rem;
+        margin: 5px;
+        background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        color: #fff;
+        transition: 0.3s;
+    }
+    button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+    }
+    #results {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 20px;
+    }
+    .file-block {
+        background: #fff;
+        padding: 20px;
+        border-radius: 15px;
+        box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .file-block strong {
+        font-size: 1.1rem;
+        margin-bottom: 10px;
+    }
+    .progress-container {
+        background: #e0e0e0;
+        border-radius: 5px;
+        overflow: hidden;
+        height: 10px;
+        margin: 10px 0;
+    }
+    .progress-bar {
+        height: 10px;
+        width: 0%;
+        background: linear-gradient(90deg, #4caf50, #2ecc71);
+        transition: width 0.3s;
+    }
+    .status {
+        font-weight: bold;
+        margin-bottom: 10px;
+    }
+    .semantic {
+        margin-top: 10px;
+        padding: 10px;
+        background: #f8f9fa;
+        border-radius: 8px;
+    }
+    .sentiment {
+        color: #fff;
+        padding: 3px 8px;
+        border-radius: 3px;
+        font-weight: bold;
+        margin-right: 5px;
+        display: inline-block;
+    }
+    .POSITIVE { background-color: #4caf50; }
+    .NEGATIVE { background-color: #f44336; }
+    .NEUTRAL { background-color: #ff9800; }
+    .highlight {
+        padding: 2px 4px;
+        border-radius: 3px;
+        margin: 1px;
+        display: inline-block;
+    }
+    .download-btn {
+        margin-top: 15px;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: #fff;
+        padding: 8px 15px;
+        border-radius: 6px;
+        font-size: 0.9rem;
+    }
+</style>
+</head>
+<body>
+<h1> Siox Logistics Audio Transcription & Semantic Analysis</h1>
+<h2> Base Level-Intelligent Model-OpenAI Whisper </h2>
+
+<div class="upload-container">
+    <input type="text" id="candidateName" placeholder="Enter Candidate Name">
+    <br>
+    <input type="file" id="files" multiple accept="audio/*">
+    <button onclick="uploadFiles()">Upload & Analyze</button>
+    <br><br>
+    <button id="recordBtn">Start Recording</button>
+    <button id="stopBtn" disabled>Stop Recording</button>
+    <br><br>
+    <button class="download-btn" onclick="downloadPDF()">📄 Download Full PDF Report</button>
+</div>
+
+<div id="results"></div>
+
+<script>
+let mediaRecorder;
+let audioChunks = [];
+const recordBtn = document.getElementById("recordBtn");
+const stopBtn = document.getElementById("stopBtn");
+
+recordBtn.onclick = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+
+    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+    mediaRecorder.onstop = async () => {
+        const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+        audioChunks = [];
+        const candidateName = document.getElementById("candidateName").value || "Unknown";
+        await processAudio(audioBlob, document.getElementById("results"), "Recording.wav", candidateName);
+    };
+
+    mediaRecorder.start();
+    recordBtn.disabled = true;
+    stopBtn.disabled = false;
+};
+
+stopBtn.onclick = () => {
+    mediaRecorder.stop();
+    recordBtn.disabled = false;
+    stopBtn.disabled = true;
+};
+
+// Upload files
+async function uploadFiles() {
+    const files = document.getElementById("files").files;
+    const candidateName = document.getElementById("candidateName").value || "Unknown";
+    const resultsDiv = document.getElementById("results");
+    resultsDiv.innerHTML = "";
+
+    for (let file of files) {
+        await processAudio(file, resultsDiv, null, candidateName);
+    }
+}
+
+// Process audio
+async function processAudio(file, resultsDiv, filename=null, candidateName="Unknown") {
+    const block = document.createElement("div");
+    block.className = "file-block";
+    block.innerHTML = `<strong>${filename || file.name}</strong>
+                       <div class="progress-container"><div class="progress-bar"></div></div>
+                       <div class="status">Uploading...</div>`;
+    resultsDiv.appendChild(block);
+
+    const formData = new FormData();
+    formData.append("file", file, filename || file.name);
+    formData.append("name", candidateName);
+
+    const progressBar = block.querySelector(".progress-bar");
+    const status = block.querySelector(".status");
+
+    try {
+        status.innerText = "Processing...";
+        const response = await fetch("/transcribe", { method: "POST", body: formData });
+        const data = await response.json();
+
+        status.innerText = "Transcription complete:";
+
+        const transcript = document.createElement("p");
+        transcript.innerHTML = `<strong>Transcript:</strong> ${data.transcript}`;
+        block.appendChild(transcript);
+
+        // Semantic analysis
+        const semanticDiv = document.createElement("div");
+        semanticDiv.className = "semantic";
+        semanticDiv.innerHTML = "<strong>Semantic Analysis (full text):</strong><br>";
+        data.semantic_analysis.forEach(item => {
+            const span = document.createElement("span");
+            span.className = `sentiment ${item.label}`;
+            span.innerText = `${item.label} (${(item.score*100).toFixed(1)}%) `;
+            semanticDiv.appendChild(span);
+        });
+        block.appendChild(semanticDiv);
+
+        // Word-level
+        const wordDiv = document.createElement("div");
+        wordDiv.className = "semantic";
+        wordDiv.innerHTML = "<strong>Word-level Sentiment Highlight:</strong><br>";
+        data.word_sentiments.forEach(item => {
+            const span = document.createElement("span");
+            span.className = `highlight ${item.label}`;
+            span.style.backgroundColor = item.label === "POSITIVE" ? "#4caf50" :
+                                         item.label === "NEGATIVE" ? "#f44336" : "#ff9800";
+            span.style.color = "#fff";
+            span.innerText = item.word + " ";
+            wordDiv.appendChild(span);
+        });
+        block.appendChild(wordDiv);
+
+        progressBar.style.width = "100%";
+
+    } catch (err) {
+        status.innerText = "Error!";
+        console.error(err);
+    }
+}
+
+// Download PDF for all recordings
+function downloadPDF() {
+    window.location.href = "/download_report";
+}
+</script>
+</body>
+</html>
